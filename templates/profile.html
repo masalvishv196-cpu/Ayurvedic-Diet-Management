@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Profile{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-person text-ayur"></i> My Profile</h2>
+<div class="card card-ayur p-4" style="max-width:700px">
+  <div id="alert-box"></div>
+  <form id="profile-form">
+    <div class="row g-3">
+      <div class="col-md-6"><label>Full Name</label><input class="form-control" id="full_name"></div>
+      <div class="col-md-6"><label>Email</label><input class="form-control" id="email" disabled></div>
+      <div class="col-md-4"><label>Age</label><input type="number" class="form-control" id="age"></div>
+      <div class="col-md-4"><label>Gender</label>
+        <select class="form-control" id="gender"><option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select>
+      </div>
+      <div class="col-md-4"><label>Blood Group</label><input class="form-control" id="blood_group"></div>
+      <div class="col-md-4"><label>Height (cm)</label><input type="number" class="form-control" id="height_cm"></div>
+      <div class="col-md-4"><label>Weight (kg)</label><input type="number" class="form-control" id="weight_kg"></div>
+      <div class="col-md-4"><label>Phone</label><input class="form-control" id="phone"></div>
+      <div class="col-12"><label>Health Goal</label><input class="form-control" id="health_goal"></div>
+      <div class="col-12"><label>Medical Conditions</label><textarea class="form-control" id="medical_conditions" rows="2"></textarea></div>
+      <div class="col-12"><label>Allergies</label><textarea class="form-control" id="allergies" rows="2"></textarea></div>
+      <div class="col-12"><label>Primary Dosha</label><input class="form-control" id="primary_dosha" disabled></div>
+    </div>
+    <button type="submit" class="btn btn-ayur mt-4">Save Profile</button>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+(async () => {
+  const u = await api('/api/auth/me');
+  for (const k of ['full_name','email','age','gender','blood_group','height_cm','weight_kg','phone','health_goal','medical_conditions','allergies','primary_dosha']) {
+    const el = document.getElementById(k);
+    if (el && u[k] != null) el.value = u[k];
+  }
+})();
+document.getElementById('profile-form').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const body = {};
+    for (const k of ['full_name','age','gender','blood_group','height_cm','weight_kg','phone','health_goal','medical_conditions','allergies']) {
+      body[k] = document.getElementById(k).value || null;
+    }
+    await api('/api/auth/me', 'PUT', body);
+    showAlert('alert-box', 'Profile updated successfully!', 'success');
+  } catch(err) { showAlert('alert-box', err.message); }
+};
+</script>
+{% endblock %}

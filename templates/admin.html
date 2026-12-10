@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-shield-check text-ayur"></i> Admin Panel</h2>
+<div id="admin-alert"></div>
+<div class="row" id="admin-stats"></div>
+
+<div class="row g-4 mt-2">
+  <div class="col-md-6">
+    <div class="card card-ayur p-3">
+      <h5>Dosha Distribution</h5>
+      <canvas id="adminDoshaChart" height="200"></canvas>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card card-ayur p-3">
+      <h5>Recently Joined</h5>
+      <div id="users-list" class="mt-3"></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mt-2">
+  <div class="col-12">
+    <div class="card card-ayur p-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h5 class="mb-0">Manage Users</h5>
+        <input type="text" class="form-control" id="user-search" placeholder="Search by name or email..." style="max-width:280px">
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Dosha</th>
+              <th>Status</th>
+              <th>Joined</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="users-table-body">
+            <tr><td colspan="7" class="text-center text-muted py-4">Loading users...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAdmin();
+
+let allUsers = [];
+const currentUser = getUser();
+
+function statusBadge(isActive) {
+  return isActive
+    ? '<span class="badge bg-success">Active</span>'
+    : '<span class="badge bg-secondary">Inactive</span>';
+}
+
+function roleBadge(role) {
+  const cls = { admin: 'bg-danger', nutritionist: 'bg-warning text-dark', user: 'bg-info text-dark' };
+  return `<span class="badge ${cls[role] || 'bg-secondary'}">${role || 'user'}</span>`;
+}
+
+function formatDate(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d) ? '—' : d.toLocaleDateString();
+}
+
+function renderUsersTable(users) {
+  const tbody = document.getElementById('users-table-body');
+  if (!users.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-muted py-4">No users found</td></tr>';
+    return;
+  }
+  tbody.innerHTML = users.map(u => {
+    const isSelf = currentUser && currentUser.id === u.id;
+    const actionBtn = isSelf
+      ? '<span class="text-muted small">This is you</span>'
+      : `<button class="btn btn-sm ${u.is_active ? 'btn-outline-danger' : 'btn-outline-success'}"
+           onclick="toggleUser(${u.id})">
+           ${u.is_active ? 'Deactivate' : 'Activate'}
+         </button>`;
+    return `<tr>
+      <td>${u.full_name}</td>
+      <td class="text-muted">${u.email}</td>
+      <td>${roleBadge(u.role)}</td>
+      <td>${u.primary_dosha ? doshaBadge(u.primary_dosha) : '<span class="text-muted small">—</span>'}</td>
+      <td>${statusBadge(u.is_active)}</td>
+      <td class="text-muted small">${formatDate(u.created_at)}</td>
+      <td class="text-end">${actionBtn}</td>
+    </tr>`;
+  }).join('');
+}
+
+function applySearch() {
+  const q = document.getElementById('user-search').value.trim().toLowerCase();
+  if (!q) { renderUsersTable(allUsers); return; }
+  const filtered = allUsers.filter(u =>
+    (u.full_name || '').toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q)
+  );
+  renderUsersTable(filtered);
+}
+document.getElementById('user-search').addEventListener('input', applySearch);
+
+async function loadUsers() {
+  try {
+    allUsers = await api('/api/admin/users');
+    applySearch();
+  } catch (e) {
+    document.getElementById('users-table-body').innerHTML =
+      '<tr><td colspan="7" class="text-center text-danger py-4">Failed to load users</td></tr>';
+  }
+}
+
+async function toggleUser(uid) {
+  try {
+    await api(`/api/admin/users/${uid}/toggle`, 'POST');
+    await loadUsers();
+    await loadStats();
+    showAlert('admin-alert', 'User status updated.', 'success');
+  } catch (e) {
+    showAlert('admin-alert', e.message || 'Failed to update user status.');
+  }
+}
+
+async function loadStats() {
+  try {
+    const d = await api('/api/admin/stats');
+    renderStats('admin-stats', [
+      { label: 'Total Users', value: d.total_users, icon: 'people' },
+      { label: 'Active Users', value: d.active_users, icon: 'person-check' },
+      { label: 'Assessments', value: d.total_assessments, icon: 'clipboard-pulse' },
+      { label: 'Diet Plans', value: d.total_diet_plans, icon: 'egg-fried' },
+    ]);
+    const dist = d.dosha_distribution || {};
+    renderDoughnut('adminDoshaChart', Object.keys(dist), Object.values(dist));
+    document.getElementById('users-list').innerHTML = (d.recent_users || []).map(u =>
+      `<div class="d-flex justify-content-between border-bottom py-2">
+        <span>${u.full_name} <small class="text-muted">${u.email}</small></span>
+        ${doshaBadge(u.primary_dosha)}</div>`
+    ).join('') || '<p class="text-muted">No users yet</p>';
+  } catch (e) {
+    document.getElementById('admin-stats').innerHTML = '<div class="alert alert-warning">Admin access required</div>';
+    document.getElementById('users-table-body').innerHTML =
+      '<tr><td colspan="7" class="text-center text-muted py-4">Admin access required</td></tr>';
+  }
+}
+
+(async () => {
+  await loadStats();
+  await loadUsers();
+})();
+</script>
+{% endblock %}

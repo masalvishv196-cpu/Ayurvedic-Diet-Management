@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-grid text-ayur"></i> Wellness Dashboard</h2>
+
+<div class="row g-3" id="stat-cards"></div>
+
+<!-- Dynamic AI insight, regenerated from live dashboard data via Gemini -->
+<div class="row g-4 mt-1">
+  <div class="col-12">
+    <div class="card card-ayur insight-card p-4" id="insight-card">
+      <div class="insight-skeleton" id="insight-skeleton">
+        <div class="skeleton-line w-25 mb-3"></div>
+        <div class="skeleton-line w-100 mb-2"></div>
+        <div class="skeleton-line w-75"></div>
+      </div>
+      <div id="insight-body" style="display:none">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+          <h5 class="mb-0"><i class="bi bi-stars text-ayur"></i> <span id="insight-headline"></span></h5>
+          <span class="badge-focus" id="insight-focus"></span>
+        </div>
+        <p class="mb-3 text-muted" id="insight-text"></p>
+        <div class="insight-action">
+          <i class="bi bi-lightning-charge-fill"></i>
+          <span id="insight-action"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mt-1">
+  <div class="col-lg-8">
+    <div class="card card-ayur p-4 h-100">
+      <h5 class="mb-3">Weight Progress</h5>
+      <div class="chart-box chart-box-lg">
+        <canvas id="weightChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card card-ayur p-4 h-100 d-flex flex-column">
+      <h5 class="mb-3">Dosha Balance</h5>
+      <div class="chart-box chart-box-md">
+        <canvas id="doshaChart"></canvas>
+      </div>
+      <div class="text-center mt-3" id="dosha-label"></div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-4 mt-1 mb-4">
+  <div class="col-lg-6">
+    <div class="card card-ayur p-4 h-100">
+      <h5 class="mb-3">Energy Levels (7 days)</h5>
+      <div class="chart-box chart-box-sm">
+        <canvas id="energyChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card card-ayur p-4 h-100">
+      <h5 class="mb-3">Quick Actions</h5>
+      <div class="d-grid gap-3 mt-3">
+        <a href="/dosha" class="btn btn-outline-ayur"><i class="bi bi-clipboard-pulse"></i> Take Dosha Test</a>
+        <a href="/diet" class="btn btn-outline-ayur"><i class="bi bi-egg-fried"></i> Get AI Diet Plan</a>
+        <a href="/chatbot" class="btn btn-outline-ayur"><i class="bi bi-chat-dots"></i> Ask AyurBot</a>
+        <button class="btn btn-ayur" onclick="downloadReport()"><i class="bi bi-file-pdf"></i> Download Health Report</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireUserOnly();
+
+const charts = {};
+function renderOrUpdateLineChart(canvasId, labels, values, label, color = '#2d6a4f') {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+  if (charts[canvasId]) { charts[canvasId].destroy(); }
+  charts[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets: [{ label, data: values, borderColor: color, backgroundColor: color + '22', fill: true, tension: 0.4 }] },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } },
+    },
+  });
+}
+function renderOrUpdateDoughnut(canvasId, labels, values) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+  if (charts[canvasId]) { charts[canvasId].destroy(); }
+  charts[canvasId] = new Chart(ctx, {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data: values, backgroundColor: ['#3b82f6', '#ef4444', '#10b981'], borderWidth: 0 }] },
+    options: { responsive: true, maintainAspectRatio: false, cutout: '65%' },
+  });
+}
+
+(async () => {
+  const d = await api('/api/dashboard/stats');
+  renderStats('stat-cards', [
+    { label: 'BMI', value: d.bmi || '—', icon: 'speedometer2' },
+    { label: 'BMI Category', value: d.bmi_category, icon: 'heart' },
+    { label: 'Primary Dosha', value: d.primary_dosha || 'Not assessed', icon: 'flower1' },
+    { label: 'Diet Plans', value: d.diet_plans_count, icon: 'egg-fried' },
+  ]);
+  if (d.weight_trend?.labels?.length) renderOrUpdateLineChart('weightChart', d.weight_trend.labels, d.weight_trend.values, 'Weight (kg)');
+  if (d.energy_trend?.labels?.length) renderOrUpdateLineChart('energyChart', d.energy_trend.labels, d.energy_trend.values, 'Energy', '#40916c');
+  if (d.dosha_scores) {
+    renderOrUpdateDoughnut('doshaChart', ['Vata', 'Pitta', 'Kapha'], [d.dosha_scores.vata, d.dosha_scores.pitta, d.dosha_scores.kapha]);
+    document.getElementById('dosha-label').innerHTML = doshaBadge(d.primary_dosha);
+  }
+})();
+
+// Dynamic AI insight — fetched separately (and regenerated live by Gemini
+// from the user's current stats) so it never shows stale/static advice.
+(async () => {
+  try {
+    const insight = await api('/api/dashboard/insight');
+    document.getElementById('insight-headline').textContent = insight.headline || 'Your wellness insight';
+    document.getElementById('insight-focus').textContent = insight.focus_area || 'Routine';
+    document.getElementById('insight-text').textContent = insight.insight || '';
+    document.getElementById('insight-action').textContent = insight.action || '';
+  } catch (e) {
+    document.getElementById('insight-headline').textContent = 'Insight unavailable right now';
+    document.getElementById('insight-text').textContent = 'Check back after logging more progress data.';
+    document.getElementById('insight-focus').textContent = 'Routine';
+  } finally {
+    document.getElementById('insight-skeleton').style.display = 'none';
+    document.getElementById('insight-body').style.display = 'block';
+  }
+})();
+
+async function downloadReport() {
+  const r = await api('/api/reports/health/pdf');
+  await downloadAuthFile(r.download_url);
+}
+</script>
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}AyurBot{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-chat-dots text-ayur"></i> AyurBot — AI Health Assistant</h2>
+<p class="text-muted">Ask anything about Ayurveda, diet, dosha, herbs, and wellness. Powered by Gemini AI.</p>
+<div id="offline-banner" class="alert alert-warning small" style="display:none; max-width:800px">
+  <i class="bi bi-exclamation-triangle"></i> Gemini API key isn't configured, so AyurBot is answering
+  in limited offline mode. Add a real <code>GEMINI_API_KEY</code> in <code>.env</code> for fully AI-generated replies.
+</div>
+<div class="card card-ayur p-3" style="max-width:800px">
+  <div class="chat-container" id="chat-box">
+    <div class="chat-bubble chat-bot">Namaste! I am AyurBot, your Ayurvedic wellness assistant. How can I help you today?</div>
+  </div>
+  <div class="input-group mt-3">
+    <input type="text" class="form-control" id="chat-input" placeholder="Ask about diet, dosha, herbs..." onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="btn btn-ayur" onclick="sendMsg()"><i class="bi bi-send"></i></button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+
+function addBubble(text, role) {
+  const box = document.getElementById('chat-box');
+  const div = document.createElement('div');
+  div.className = `chat-bubble chat-${role === 'user' ? 'user' : 'bot'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendMsg() {
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  addBubble(msg, 'user');
+  addBubble('Thinking...', 'bot');
+  try {
+    const r = await api('/api/chatbot/message', 'POST', { message: msg });
+    document.getElementById('chat-box').lastChild.remove();
+    addBubble(r.reply, 'bot');
+    document.getElementById('offline-banner').style.display = r.ai_powered ? 'none' : 'block';
+  } catch(e) {
+    document.getElementById('chat-box').lastChild.remove();
+    addBubble('Sorry, I could not respond. Please try again.', 'bot');
+  }
+}
+</script>
+{% endblock %}

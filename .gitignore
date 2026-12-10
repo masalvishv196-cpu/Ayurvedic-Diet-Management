@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Environment
+.env
+
+# App data
+uploads/*
+reports/*
+logs/*
+ai/models/*
+!ai/models/.gitkeep
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Test
+.pytest_cache/

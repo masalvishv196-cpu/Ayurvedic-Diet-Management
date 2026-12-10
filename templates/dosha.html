@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Dosha Assessment{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-clipboard-pulse text-ayur"></i> Dosha Assessment</h2>
+<p class="text-muted mb-4">Discover your Ayurvedic body constitution — Vata, Pitta, or Kapha</p>
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card card-ayur p-4" id="quiz-card">
+      <div id="question-area"></div>
+      <div class="d-flex justify-content-between mt-4">
+        <button class="btn btn-outline-ayur" id="btn-prev" onclick="prevQ()" disabled>Previous</button>
+        <span id="q-progress" class="text-muted align-self-center"></span>
+        <button class="btn btn-ayur" id="btn-next" onclick="nextQ()">Next</button>
+      </div>
+    </div>
+    <div class="card card-ayur p-4 mt-4" id="result-card" style="display:none">
+      <h4 class="text-ayur">Your Dosha Profile</h4>
+      <div class="row mt-3">
+        <div class="col-md-4 text-center"><div class="stat-value text-primary" id="vata-pct">—</div><div>Vata</div></div>
+        <div class="col-md-4 text-center"><div class="stat-value text-danger" id="pitta-pct">—</div><div>Pitta</div></div>
+        <div class="col-md-4 text-center"><div class="stat-value text-success" id="kapha-pct">—</div><div>Kapha</div></div>
+      </div>
+      <canvas id="resultChart" class="mt-3" height="120"></canvas>
+      <p class="mt-3" id="dosha-rec"></p>
+      <a href="/diet" class="btn btn-ayur mt-2">Get Personalized Diet Plan</a>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card card-ayur p-3">
+      <h5>About Doshas</h5>
+      <div class="mt-3"><span class="dosha-badge dosha-vata">Vata</span><p class="small text-muted mt-1">Air + Space — Creative, energetic, prone to anxiety</p></div>
+      <div class="mt-3"><span class="dosha-badge dosha-pitta">Pitta</span><p class="small text-muted mt-1">Fire + Water — Intelligent, driven, prone to inflammation</p></div>
+      <div class="mt-3"><span class="dosha-badge dosha-kapha">Kapha</span><p class="small text-muted mt-1">Earth + Water — Calm, nurturing, prone to sluggishness</p></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+let questions = [], currentQ = 0, answers = {};
+
+(async () => {
+  const data = await api('/api/dosha/questions');
+  questions = data.questions;
+  renderQuestion();
+})();
+
+function renderQuestion() {
+  const q = questions[currentQ];
+  if (!q) return;
+  document.getElementById('q-progress').textContent = `Question ${currentQ + 1} of ${questions.length}`;
+  document.getElementById('btn-prev').disabled = currentQ === 0;
+  document.getElementById('btn-next').textContent = currentQ === questions.length - 1 ? 'Submit' : 'Next';
+  document.getElementById('question-area').innerHTML = `
+    <h5 class="mb-3">${q.question}</h5>
+    ${q.options.map((o, i) => `
+      <div class="form-check mb-2 p-3 rounded ${answers[q.id] == i ? 'bg-light border border-success' : ''}" style="cursor:pointer" onclick="selectOpt(${q.id},${i})">
+        <input class="form-check-input" type="radio" name="q${q.id}" ${answers[q.id] == i ? 'checked' : ''}>
+        <label class="form-check-label">${o.text}</label>
+      </div>`).join('')}`;
+}
+
+function selectOpt(qid, idx) { answers[qid] = idx; renderQuestion(); }
+
+function prevQ() { if (currentQ > 0) { currentQ--; renderQuestion(); } }
+
+async function nextQ() {
+  const q = questions[currentQ];
+  if (answers[q.id] === undefined) { alert('Please select an option'); return; }
+  if (currentQ < questions.length - 1) { currentQ++; renderQuestion(); return; }
+  const result = await api('/api/dosha/assess', 'POST', { answers });
+  document.getElementById('quiz-card').style.display = 'none';
+  document.getElementById('result-card').style.display = 'block';
+  document.getElementById('vata-pct').textContent = result.vata_score + '%';
+  document.getElementById('pitta-pct').textContent = result.pitta_score + '%';
+  document.getElementById('kapha-pct').textContent = result.kapha_score + '%';
+  document.getElementById('dosha-rec').innerHTML = `<strong>${result.dominant_dosha}</strong> (Primary)${result.secondary_dosha ? ' + ' + result.secondary_dosha : ''}<br>${result.recommendations}`;
+  renderDoughnut('resultChart', ['Vata','Pitta','Kapha'], [result.vata_score, result.pitta_score, result.kapha_score]);
+}
+</script>
+{% endblock %}

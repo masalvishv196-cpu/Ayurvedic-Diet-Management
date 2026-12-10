@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Health Check{% endblock %}
+{% block content %}
+<h2 class="mb-4 fw-bold"><i class="bi bi-heart-pulse text-ayur"></i> Disease Prediction</h2>
+<p class="text-muted">ML-powered symptom analysis — for educational purposes only. Always consult a doctor.</p>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card card-ayur p-4">
+      <h5>Select Your Symptoms</h5>
+      <div id="symptoms-area" class="mt-3"></div>
+      <button class="btn btn-ayur mt-4" onclick="predict()"><i class="bi bi-cpu"></i> Analyze Symptoms</button>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card card-ayur p-4" id="prediction-result">
+      <div class="text-center text-muted py-4">
+        <i class="bi bi-heart-pulse display-3 opacity-25"></i>
+        <p class="mt-2">Select symptoms and click Analyze</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+requireAuth();
+let symptoms = [], selected = {};
+
+(async () => {
+  const data = await api('/api/disease/symptoms');
+  symptoms = data.symptoms;
+  document.getElementById('symptoms-area').innerHTML = symptoms.map(s =>
+    `<span class="symptom-chip" data-s="${s}" onclick="toggleSymptom('${s}',this)">${s.replace(/_/g,' ')}</span>`
+  ).join('');
+})();
+
+function toggleSymptom(s, el) {
+  el.classList.toggle('selected');
+  selected[s] = el.classList.contains('selected') ? 1 : 0;
+}
+
+async function predict() {
+  const active = Object.fromEntries(Object.entries(selected).filter(([,v]) => v));
+  if (!Object.keys(active).length) { alert('Select at least one symptom'); return; }
+  const r = await api('/api/disease/predict', 'POST', { symptoms: active });
+  const riskColor = { low: 'success', medium: 'warning', high: 'danger' };
+  document.getElementById('prediction-result').innerHTML = `
+    <h4 class="text-ayur">${r.predicted_disease}</h4>
+    <span class="badge bg-${riskColor[r.risk_level]} mb-3">${r.risk_level.toUpperCase()} Risk</span>
+    <p>Confidence: <strong>${r.confidence}%</strong></p>
+    <h6>Top Predictions</h6>
+    ${r.top_predictions.map(p => `
+      <div class="mb-2"><small>${p.disease} — ${p.confidence}%</small>
+      <div class="confidence-bar"><div class="confidence-fill" style="width:${p.confidence}%"></div></div></div>`).join('')}
+    <div class="alert alert-info mt-3 small"><strong>Precautions:</strong> ${r.precautions}</div>`;
+}
+</script>
+{% endblock %}
