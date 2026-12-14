@@ -1,23 +1,26 @@
-version: "3.9"
 
 services:
   db:
-    image: postgres:16
+    image: mysql:8.0
+    container_name: ayurvedic_db
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: ayurvedic_diet_db
+      MYSQL_ROOT_PASSWORD: admin
+      MYSQL_DATABASE: ayurvedic_diet_db
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+      - mysql_data:/var/lib/mysql
 
   web:
     build: .
+    container_name: ayurvedic_web
     ports:
       - "5001:5000"
     environment:
-      DATABASE_URL: postgresql://postgres:password@db:5432/ayurvedic_diet_db
+      DATABASE_URL: mysql+pymysql://root:admin@db:3306/ayurvedic_diet_db
       GEMINI_API_KEY: ${GEMINI_API_KEY}
     depends_on:
       - db
+
+volumes:
+  mysql_data:
