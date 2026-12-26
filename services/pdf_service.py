@@ -1,2549 +1,866 @@
-"""Professional Ayurvedic Health & Diet PDF Report."""
 
-from datetime import datetime
+import json
 from pathlib import Path
+from datetime import datetime
+from xml.sax.saxutils import escape
 
 from flask import current_app
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import (
-    getSampleStyleSheet,
-    ParagraphStyle,
-)
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.units import mm
 
 from reportlab.platypus import (
     SimpleDocTemplate,
     Paragraph,
     Spacer,
+    LongTable,
     Table,
-    TableStyle,
-    KeepTogether,
+    PageBreak,
+    KeepTogether
 )
 
 from reportlab.graphics.shapes import (
-    Drawing,
-    String,
-    Circle,
-    Rect,
-    Ellipse,
-    Line,
+    Drawing, String, Line, Circle, Rect, PolyLine
 )
-
 from reportlab.graphics.charts.piecharts import Pie
-from reportlab.graphics.charts.linecharts import HorizontalLineChart
-
-from models import Report, User, db
 
 
 class PdfService:
 
-    # ==========================================================
-    # COLORS
-    # ==========================================================
+    GREEN = colors.HexColor("#176B50")
+    LIGHT_GREEN = colors.HexColor("#EAF4EE")
+    GOLD = colors.HexColor("#D9A441")
+    ORANGE = colors.HexColor("#D96B43")
+    DARK = colors.HexColor("#26352D")
+    GREY = colors.HexColor("#68736C")
+    GRID = colors.HexColor("#D5E3DA")
 
-    DARK_TEAL = colors.HexColor("#075E54")
-    TEAL = colors.HexColor("#0F766E")
-    GREEN = colors.HexColor("#2E7D32")
-    LIGHT_GREEN = colors.HexColor("#E8F5E9")
+    def __init__(self):
 
-    LIGHT_TEAL = colors.HexColor("#E6F4F1")
-    VERY_LIGHT_TEAL = colors.HexColor("#F5FBFA")
+        self.styles = getSampleStyleSheet()
 
-    BLUE = colors.HexColor("#1565C0")
-    LIGHT_BLUE = colors.HexColor("#E3F2FD")
-
-    ORANGE = colors.HexColor("#EF6C00")
-    LIGHT_ORANGE = colors.HexColor("#FFF3E0")
-
-    PURPLE = colors.HexColor("#6A1B9A")
-    LIGHT_PURPLE = colors.HexColor("#F3E5F5")
-
-    RED = colors.HexColor("#C62828")
-    LIGHT_RED = colors.HexColor("#FFEBEE")
-
-    DARK = colors.HexColor("#263238")
-    GREY = colors.HexColor("#607D8B")
-    LIGHT_GREY = colors.HexColor("#F4F6F6")
-    BORDER = colors.HexColor("#D6E2DF")
-    WHITE = colors.white
-
-    VATA = colors.HexColor("#1976D2")
-    PITTA = colors.HexColor("#EF6C00")
-    KAPHA = colors.HexColor("#43A047")
-
-    # ==========================================================
-    # MAIN FUNCTION
-    # ==========================================================
-
-    def generate_health_report(
-        self,
-        user: User,
-        dosha=None,
-        diet_plans=None,
-        progress=None,
-    ) -> str:
-
-        # ------------------------------------------------------
-        # OUTPUT DIRECTORY
-        # ------------------------------------------------------
-
-        output_dir = Path(
-            current_app.config["REPORTS_FOLDER"]
-        )
-
-        output_dir.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
-
-        # ------------------------------------------------------
-        # FILE NAME
-        # ------------------------------------------------------
-
-        timestamp = datetime.utcnow().strftime(
-            "%Y%m%d%H%M%S"
-        )
-
-        filename = (
-            f"health_report_"
-            f"{user.id}_"
-            f"{timestamp}.pdf"
-        )
-
-        file_path = output_dir / filename
-
-        # ------------------------------------------------------
-        # DOCUMENT
-        # ------------------------------------------------------
-
-        document = SimpleDocTemplate(
-            str(file_path),
-            pagesize=A4,
-
-            leftMargin=10 * mm,
-            rightMargin=10 * mm,
-
-            topMargin=10 * mm,
-            bottomMargin=13 * mm,
-
-            title="Ayurvedic Health & Diet Report",
-            author="Ayurvedic Diet Management",
-
-            allowSplitting=1,
-        )
-
-        # ======================================================
-        # STYLES
-        # ======================================================
-
-        styles = getSampleStyleSheet()
-
-        body = ParagraphStyle(
-            "Body",
-            parent=styles["Normal"],
-            fontName="Helvetica",
-            fontSize=7.3,
-            leading=9,
-            textColor=self.DARK,
-            spaceAfter=0,
-        )
-
-        small = ParagraphStyle(
-            "Small",
-            parent=body,
-            fontSize=6.7,
-            leading=8.1,
-        )
-
-        tiny = ParagraphStyle(
-            "Tiny",
-            parent=body,
-            fontSize=6.1,
-            leading=7.2,
-        )
-
-        section = ParagraphStyle(
-            "Section",
-            parent=styles["Heading2"],
-            fontName="Helvetica-Bold",
-            fontSize=9.2,
-            leading=10.5,
-            textColor=self.DARK_TEAL,
-            spaceBefore=4,
-            spaceAfter=3,
-            keepWithNext=True,
-        )
-
-        header_title = ParagraphStyle(
-            "HeaderTitle",
-            parent=body,
-            fontName="Helvetica-Bold",
-            fontSize=14,
-            leading=16,
+        self.styles.add(ParagraphStyle(
+            name="ReportTitleCustom",
+            parent=self.styles["Title"],
+            fontSize=19,
+            leading=24,
             alignment=TA_CENTER,
-            textColor=self.WHITE,
-        )
-
-        header_subtitle = ParagraphStyle(
-            "HeaderSubtitle",
-            parent=body,
-            fontSize=6.5,
-            leading=8,
-            alignment=TA_CENTER,
-            textColor=colors.HexColor("#D7F2EE"),
-        )
-
-        center = ParagraphStyle(
-            "Center",
-            parent=body,
-            alignment=TA_CENTER,
-        )
-
-        story = []
-
-        # ======================================================
-        # HEADER
-        # ======================================================
-
-        story.append(
-            self._report_header(
-                header_title,
-                header_subtitle,
-            )
-        )
-
-        story.append(
-            Spacer(1, 3)
-        )
-
-        # ======================================================
-        # PATIENT INFORMATION
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "PATIENT INFORMATION",
-                section,
-            )
-        )
-
-        patient_name = str(
-            getattr(
-                user,
-                "full_name",
-                None,
-            )
-            or "Patient"
-        )
-
-        email = str(
-            getattr(
-                user,
-                "email",
-                None,
-            )
-            or "-"
-        )
-
-        report_date = datetime.utcnow().strftime(
-            "%d %B %Y"
-        )
-
-        patient_table = Table(
-            [
-                [
-                    self._info_cell(
-                        "PATIENT NAME",
-                        patient_name,
-                    ),
-                    self._info_cell(
-                        "PATIENT ID",
-                        str(user.id),
-                    ),
-                    self._info_cell(
-                        "REPORT DATE",
-                        report_date,
-                    ),
-                ],
-                [
-                    self._info_cell(
-                        "EMAIL",
-                        email,
-                    ),
-                    self._info_cell(
-                        "REPORT TYPE",
-                        "Health & Diet",
-                    ),
-                    self._info_cell(
-                        "STATUS",
-                        "Wellness Assessment",
-                    ),
-                ],
-            ],
-            colWidths=[
-                63 * mm,
-                63 * mm,
-                63 * mm,
-            ],
-        )
-
-        patient_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.VERY_LIGHT_TEAL,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.6,
-                        self.BORDER,
-                    ),
-                    (
-                        "INNERGRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.35,
-                        self.BORDER,
-                    ),
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE",
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            patient_table
-        )
-
-        # ======================================================
-        # DOSHA SECTION
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "DOSHA ASSESSMENT",
-                section,
-            )
-        )
-
-        if dosha:
-
-            vata = self._number(
-                getattr(
-                    dosha,
-                    "vata_score",
-                    0,
-                )
-            )
-
-            pitta = self._number(
-                getattr(
-                    dosha,
-                    "pitta_score",
-                    0,
-                )
-            )
-
-            kapha = self._number(
-                getattr(
-                    dosha,
-                    "kapha_score",
-                    0,
-                )
-            )
-
-            dominant = str(
-                getattr(
-                    dosha,
-                    "dominant_dosha",
-                    "Not Available",
-                )
-                or "Not Available"
-            )
-
-            chart = self._dosha_chart(
-                vata,
-                pitta,
-                kapha,
-            )
-
-            profile = Table(
-                [
-                    [
-                        Paragraph(
-                            "<b>DOMINANT DOSHA</b>",
-                            small,
-                        ),
-                        Paragraph(
-                            dominant.upper(),
-                            ParagraphStyle(
-                                "Dominant",
-                                parent=small,
-                                fontName="Helvetica-Bold",
-                                fontSize=9,
-                                textColor=self.DARK_TEAL,
-                            ),
-                        ),
-                    ],
-                    [
-                        Paragraph(
-                            "<b>VATA</b>",
-                            small,
-                        ),
-                        Paragraph(
-                            f"{vata:.1f}%",
-                            small,
-                        ),
-                    ],
-                    [
-                        Paragraph(
-                            "<b>PITTA</b>",
-                            small,
-                        ),
-                        Paragraph(
-                            f"{pitta:.1f}%",
-                            small,
-                        ),
-                    ],
-                    [
-                        Paragraph(
-                            "<b>KAPHA</b>",
-                            small,
-                        ),
-                        Paragraph(
-                            f"{kapha:.1f}%",
-                            small,
-                        ),
-                    ],
-                ],
-                colWidths=[
-                    36 * mm,
-                    34 * mm,
-                ],
-            )
-
-            profile.setStyle(
-                TableStyle(
-                    [
-                        (
-                            "BACKGROUND",
-                            (0, 0),
-                            (-1, 0),
-                            self.LIGHT_GREEN,
-                        ),
-                        (
-                            "BOX",
-                            (0, 0),
-                            (-1, -1),
-                            0.5,
-                            self.BORDER,
-                        ),
-                        (
-                            "INNERGRID",
-                            (0, 0),
-                            (-1, -1),
-                            0.3,
-                            self.BORDER,
-                        ),
-                        (
-                            "VALIGN",
-                            (0, 0),
-                            (-1, -1),
-                            "MIDDLE",
-                        ),
-                        (
-                            "LEFTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5,
-                        ),
-                        (
-                            "RIGHTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            5,
-                        ),
-                        (
-                            "TOPPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            3.5,
-                        ),
-                        (
-                            "BOTTOMPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            3.5,
-                        ),
-                    ]
-                )
-            )
-
-            dosha_layout = Table(
-                [
-                    [
-                        chart,
-                        profile,
-                    ]
-                ],
-                colWidths=[
-                    115 * mm,
-                    70 * mm,
-                ],
-            )
-
-            dosha_layout.setStyle(
-                TableStyle(
-                    [
-                        (
-                            "VALIGN",
-                            (0, 0),
-                            (-1, -1),
-                            "MIDDLE",
-                        ),
-                        (
-                            "LEFTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            0,
-                        ),
-                        (
-                            "RIGHTPADDING",
-                            (0, 0),
-                            (-1, -1),
-                            0,
-                        ),
-                    ]
-                )
-            )
-
-            story.append(
-                dosha_layout
-            )
-
-            # --------------------------------------------------
-            # RECOMMENDATION
-            # --------------------------------------------------
-
-            recommendation = str(
-                getattr(
-                    dosha,
-                    "recommendations",
-                    "",
-                )
-                or ""
-            ).strip()
-
-            if recommendation:
-
-                recommendation = (
-                    recommendation
-                    .replace("\n", "<br/>")
-                )
-
-                recommendation_table = Table(
-                    [
-                        [
-                            Paragraph(
-                                "<b>AYURVEDIC GUIDANCE</b><br/>"
-                                + recommendation[:1100],
-                                small,
-                            )
-                        ]
-                    ],
-                    colWidths=[
-                        185 * mm
-                    ],
-                )
-
-                recommendation_table.setStyle(
-                    TableStyle(
-                        [
-                            (
-                                "BACKGROUND",
-                                (0, 0),
-                                (-1, -1),
-                                self.LIGHT_TEAL,
-                            ),
-                            (
-                                "BOX",
-                                (0, 0),
-                                (-1, -1),
-                                0.5,
-                                self.BORDER,
-                            ),
-                            (
-                                "LEFTPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                6,
-                            ),
-                            (
-                                "RIGHTPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                6,
-                            ),
-                            (
-                                "TOPPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                5,
-                            ),
-                            (
-                                "BOTTOMPADDING",
-                                (0, 0),
-                                (-1, -1),
-                                5,
-                            ),
-                        ]
-                    )
-                )
-
-                story.append(
-                    recommendation_table
-                )
-
-        else:
-
-            story.append(
-                self._message_box(
-                    "Dosha assessment data is not available."
-                )
-            )
-
-        # ======================================================
-        # HEALTH SUMMARY
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "HEALTH SUMMARY",
-                section,
-            )
-        )
-
-        latest = None
-
-        if progress:
-
-            try:
-                latest = progress[0]
-            except Exception:
-                latest = None
-
-        weight = "-"
-        bmi = "-"
-        energy = "-"
-        sleep = "-"
-
-        if latest:
-
-            weight_value = self._number(
-                getattr(
-                    latest,
-                    "weight_kg",
-                    None,
-                )
-            )
-
-            bmi_value = self._number(
-                getattr(
-                    latest,
-                    "bmi",
-                    None,
-                )
-            )
-
-            energy_value = getattr(
-                latest,
-                "energy_level",
-                None,
-            )
-
-            sleep_value = self._number(
-                getattr(
-                    latest,
-                    "sleep_hours",
-                    None,
-                )
-            )
-
-            if weight_value is not None:
-                weight = (
-                    f"{weight_value:.1f} kg"
-                )
-
-            if bmi_value is not None:
-                bmi = (
-                    f"{bmi_value:.2f}"
-                )
-
-            if energy_value is not None:
-                energy = str(
-                    energy_value
-                )
-
-            if sleep_value is not None:
-                sleep = (
-                    f"{sleep_value:.1f} hrs"
-                )
-
-        metric_table = Table(
-            [
-                [
-                    self._metric(
-                        "WEIGHT",
-                        weight,
-                        self.GREEN,
-                    ),
-                    self._metric(
-                        "BMI",
-                        bmi,
-                        self.BLUE,
-                    ),
-                    self._metric(
-                        "ENERGY",
-                        energy,
-                        self.ORANGE,
-                    ),
-                    self._metric(
-                        "SLEEP",
-                        sleep,
-                        self.PURPLE,
-                    ),
-                ]
-            ],
-            colWidths=[
-                46.25 * mm,
-                46.25 * mm,
-                46.25 * mm,
-                46.25 * mm,
-            ],
-        )
-
-        metric_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE",
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        2,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        2,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            metric_table
-        )
-
-        # ======================================================
-        # PROGRESS SECTION
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "PROGRESS SUMMARY",
-                section,
-            )
-        )
-
-        progress_data = [
-            [
-                "DATE",
-                "WEIGHT",
-                "BMI",
-                "ENERGY",
-                "SLEEP",
-            ]
-        ]
-
-        weight_values = []
-        weight_labels = []
-
-        bmi_values = []
-        bmi_labels = []
-
-        if progress:
-
-            for item in progress[:8]:
-
-                date_text = "-"
-
-                logged_date = getattr(
-                    item,
-                    "logged_date",
-                    None,
-                )
-
-                if logged_date:
-
-                    try:
-                        date_text = (
-                            logged_date.strftime(
-                                "%d-%m-%Y"
-                            )
-                        )
-                    except Exception:
-                        date_text = str(
-                            logged_date
-                        )
-
-                weight_value = self._number(
-                    getattr(
-                        item,
-                        "weight_kg",
-                        None,
-                    )
-                )
-
-                bmi_value = self._number(
-                    getattr(
-                        item,
-                        "bmi",
-                        None,
-                    )
-                )
-
-                energy_value = getattr(
-                    item,
-                    "energy_level",
-                    None,
-                )
-
-                sleep_value = self._number(
-                    getattr(
-                        item,
-                        "sleep_hours",
-                        None,
-                    )
-                )
-
-                progress_data.append(
-                    [
-                        date_text,
-                        (
-                            f"{weight_value:.1f}"
-                            if weight_value is not None
-                            else "-"
-                        ),
-                        (
-                            f"{bmi_value:.2f}"
-                            if bmi_value is not None
-                            else "-"
-                        ),
-                        (
-                            str(energy_value)
-                            if energy_value is not None
-                            else "-"
-                        ),
-                        (
-                            f"{sleep_value:.1f}"
-                            if sleep_value is not None
-                            else "-"
-                        ),
-                    ]
-                )
-
-                if weight_value is not None:
-
-                    weight_values.append(
-                        weight_value
-                    )
-
-                    weight_labels.append(
-                        date_text
-                    )
-
-                if bmi_value is not None:
-
-                    bmi_values.append(
-                        bmi_value
-                    )
-
-                    bmi_labels.append(
-                        date_text
-                    )
-
-        if len(progress_data) == 1:
-
-            progress_data.append(
-                [
-                    "No data",
-                    "-",
-                    "-",
-                    "-",
-                    "-",
-                ]
-            )
-
-        progress_table = Table(
-            progress_data,
-            colWidths=[
-                42 * mm,
-                35 * mm,
-                34 * mm,
-                36 * mm,
-                38 * mm,
-            ],
-            repeatRows=1,
-        )
-
-        progress_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, 0),
-                        self.DARK_TEAL,
-                    ),
-                    (
-                        "TEXTCOLOR",
-                        (0, 0),
-                        (-1, 0),
-                        self.WHITE,
-                    ),
-                    (
-                        "FONTNAME",
-                        (0, 0),
-                        (-1, 0),
-                        "Helvetica-Bold",
-                    ),
-                    (
-                        "FONTSIZE",
-                        (0, 0),
-                        (-1, 0),
-                        6.4,
-                    ),
-                    (
-                        "ALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "CENTER",
-                    ),
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE",
-                    ),
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        self.BORDER,
-                    ),
-                    (
-                        "ROWBACKGROUNDS",
-                        (0, 1),
-                        (-1, -1),
-                        [
-                            self.WHITE,
-                            self.VERY_LIGHT_TEAL,
-                        ],
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            progress_table
-        )
-
-        # ======================================================
-        # GRAPHS
-        # ======================================================
-
-        if len(weight_values) >= 2:
-
-            story.append(
-                Paragraph(
-                    "WEIGHT TREND",
-                    section,
-                )
-            )
-
-            story.append(
-                self._line_chart(
-                    weight_values,
-                    weight_labels,
-                    "Weight (kg)",
-                    self.GREEN,
-                )
-            )
-
-        if len(bmi_values) >= 2:
-
-            story.append(
-                Paragraph(
-                    "BMI TREND",
-                    section,
-                )
-            )
-
-            story.append(
-                self._line_chart(
-                    bmi_values,
-                    bmi_labels,
-                    "BMI",
-                    self.BLUE,
-                )
-            )
-
-        # ======================================================
-        # DIET PLAN
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "RECOMMENDED DIET PLAN",
-                section,
-            )
-        )
-
-        diet_data = [
-            [
-                "MEAL",
-                "FOODS",
-                "DOSHA",
-                "CALORIES",
-            ]
-        ]
-
-        unique_diets = set()
-
-        if diet_plans:
-
-            for plan in diet_plans:
-
-                meal = str(
-                    getattr(
-                        plan,
-                        "meal_type",
-                        "-",
-                    )
-                    or "-"
-                ).strip()
-
-                plan_dosha = str(
-                    getattr(
-                        plan,
-                        "dosha",
-                        "-",
-                    )
-                    or "-"
-                ).strip()
-
-                food_data = getattr(
-                    plan,
-                    "foods_json",
-                    None,
-                )
-
-                if isinstance(
-                    food_data,
-                    list,
-                ):
-
-                    foods = ", ".join(
-                        str(x).strip()
-                        for x in food_data[:6]
-                        if str(x).strip()
-                    )
-
-                else:
-
-                    foods = str(
-                        food_data or "-"
-                    ).strip()
-
-                calories = getattr(
-                    plan,
-                    "calories_estimate",
-                    None,
-                )
-
-                calories = (
-                    str(calories)
-                    if calories is not None
-                    else "-"
-                )
-
-                key = (
-                    meal.lower(),
-                    foods.lower(),
-                    plan_dosha.lower(),
-                    calories,
-                )
-
-                if key in unique_diets:
-                    continue
-
-                unique_diets.add(key)
-
-                diet_data.append(
-                    [
-                        Paragraph(
-                            meal.title(),
-                            tiny,
-                        ),
-                        Paragraph(
-                            foods[:220],
-                            tiny,
-                        ),
-                        Paragraph(
-                            plan_dosha,
-                            tiny,
-                        ),
-                        Paragraph(
-                            calories,
-                            tiny,
-                        ),
-                    ]
-                )
-
-                if len(diet_data) >= 8:
-                    break
-
-        if len(diet_data) == 1:
-
-            diet_data.append(
-                [
-                    "No data",
-                    "Diet plan is not available.",
-                    "-",
-                    "-",
-                ]
-            )
-
-        diet_table = Table(
-            diet_data,
-            colWidths=[
-                29 * mm,
-                106 * mm,
-                26 * mm,
-                24 * mm,
-            ],
-            repeatRows=1,
-        )
-
-        diet_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, 0),
-                        self.DARK_TEAL,
-                    ),
-                    (
-                        "TEXTCOLOR",
-                        (0, 0),
-                        (-1, 0),
-                        self.WHITE,
-                    ),
-                    (
-                        "FONTNAME",
-                        (0, 0),
-                        (-1, 0),
-                        "Helvetica-Bold",
-                    ),
-                    (
-                        "FONTSIZE",
-                        (0, 0),
-                        (-1, 0),
-                        6.3,
-                    ),
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        self.BORDER,
-                    ),
-                    (
-                        "ROWBACKGROUNDS",
-                        (0, 1),
-                        (-1, -1),
-                        [
-                            self.WHITE,
-                            self.LIGHT_TEAL,
-                        ],
-                    ),
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE",
-                    ),
-                    (
-                        "ALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "LEFT",
-                    ),
-                    (
-                        "ALIGN",
-                        (2, 1),
-                        (-1, -1),
-                        "CENTER",
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            diet_table
-        )
-
-        # ======================================================
-        # FOOD GUIDANCE
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "AYURVEDIC FOOD GUIDANCE",
-                section,
-            )
-        )
-
-        dominant_dosha = ""
-
-        if dosha:
-
-            dominant_dosha = str(
-                getattr(
-                    dosha,
-                    "dominant_dosha",
-                    "",
-                )
-                or ""
-            ).lower()
-
-        if "kapha" in dominant_dosha:
-
-            include_foods = [
-                "Barley",
-                "Millets",
-                "Green vegetables",
-                "Light soups",
-                "Ginger",
-                "Warm herbal drinks",
-            ]
-
-            avoid_foods = [
-                "Heavy oily foods",
-                "Excess sweets",
-                "Cold foods",
-                "Large late meals",
-            ]
-
-        elif "pitta" in dominant_dosha:
-
-            include_foods = [
-                "Fresh vegetables",
-                "Sweet fruits",
-                "Coconut",
-                "Rice",
-                "Cooling foods",
-                "Adequate water",
-            ]
-
-            avoid_foods = [
-                "Very spicy foods",
-                "Excess fried foods",
-                "Very sour foods",
-                "Excess caffeine",
-            ]
-
-        elif "vata" in dominant_dosha:
-
-            include_foods = [
-                "Warm cooked foods",
-                "Rice",
-                "Soups",
-                "Healthy oils",
-                "Soft cooked vegetables",
-                "Warm meals",
-            ]
-
-            avoid_foods = [
-                "Very cold foods",
-                "Dry foods",
-                "Irregular meals",
-                "Excess raw foods",
-            ]
-
-        else:
-
-            include_foods = [
-                "Fresh vegetables",
-                "Whole grains",
-                "Seasonal fruits",
-                "Light soups",
-                "Adequate water",
-                "Balanced meals",
-            ]
-
-            avoid_foods = [
-                "Processed foods",
-                "Excess sugar",
-                "Very oily foods",
-                "Irregular meals",
-            ]
-
-        include_text = "<br/>".join(
-            "• " + x
-            for x in include_foods
-        )
-
-        avoid_text = "<br/>".join(
-            "• " + x
-            for x in avoid_foods
-        )
-
-        food_table = Table(
-            [
-                [
-                    Paragraph(
-                        "<b>RECOMMENDED</b><br/>"
-                        + include_text,
-                        small,
-                    ),
-                    Paragraph(
-                        "<b>LIMIT / AVOID</b><br/>"
-                        + avoid_text,
-                        small,
-                    ),
-                ]
-            ],
-            colWidths=[
-                92.5 * mm,
-                92.5 * mm,
-            ],
-        )
-
-        food_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (0, 0),
-                        self.LIGHT_GREEN,
-                    ),
-                    (
-                        "BACKGROUND",
-                        (1, 0),
-                        (1, 0),
-                        self.LIGHT_ORANGE,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "INNERGRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        self.BORDER,
-                    ),
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "TOP",
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            food_table
-        )
-
-        # ======================================================
-        # LIFESTYLE
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "LIFESTYLE RECOMMENDATIONS",
-                section,
-            )
-        )
-
-        lifestyle = [
-            "Maintain regular meal and sleep timings.",
-            "Drink adequate water throughout the day.",
-            "Include suitable daily physical activity.",
-            "Practice yoga, breathing or relaxation exercises.",
-            "Avoid excessive stress and irregular routines.",
-            "Prefer fresh and balanced meals.",
-        ]
-
-        lifestyle_rows = []
-
-        for item in lifestyle:
-
-            lifestyle_rows.append(
-                [
-                    Paragraph(
-                        "●",
-                        ParagraphStyle(
-                            "Bullet",
-                            parent=small,
-                            fontName="Helvetica-Bold",
-                            fontSize=8,
-                            textColor=self.TEAL,
-                            alignment=TA_CENTER,
-                        ),
-                    ),
-                    Paragraph(
-                        item,
-                        small,
-                    ),
-                ]
-            )
-
-        lifestyle_table = Table(
-            lifestyle_rows,
-            colWidths=[
-                8 * mm,
-                177 * mm,
-            ],
-        )
-
-        lifestyle_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.VERY_LIGHT_TEAL,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        2.5,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        2.5,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            lifestyle_table
-        )
-
-        # ======================================================
-        # NOTES
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "PRACTITIONER / FOLLOW-UP NOTES",
-                section,
-            )
-        )
-
-        notes_table = Table(
-            [
-                [
-                    Paragraph(
-                        "<b>Observations / Notes</b>",
-                        small,
-                    )
-                ],
-                [""],
-                [""],
-            ],
-            colWidths=[
-                185 * mm
-            ],
-            rowHeights=[
-                6 * mm,
-                8 * mm,
-                8 * mm,
-            ],
-        )
-
-        notes_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "LINEBELOW",
-                        (0, 0),
-                        (-1, 0),
-                        0.4,
-                        self.BORDER,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            notes_table
-        )
-
-        # ======================================================
-        # WELLNESS MESSAGE
-        # ======================================================
-
-        story.append(
-            Spacer(1, 3)
-        )
-
-        wellness = Table(
-            [
-                [
-                    Paragraph(
-                        "<b>WELLNESS FOCUS</b><br/>"
-                        "Maintain a balanced routine, "
-                        "choose suitable foods and "
-                        "monitor your progress regularly.",
-                        small,
-                    )
-                ]
-            ],
-            colWidths=[
-                185 * mm
-            ],
-        )
-
-        wellness.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.LIGHT_TEAL,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            wellness
-        )
-
-        # ======================================================
-        # DISCLAIMER
-        # ======================================================
-
-        story.append(
-            Paragraph(
-                "IMPORTANT DISCLAIMER",
-                section,
-            )
-        )
-
-        disclaimer = Table(
-            [
-                [
-                    Paragraph(
-                        "<b>Disclaimer:</b> This report is "
-                        "for educational and wellness purposes "
-                        "only. It is not a substitute for "
-                        "professional medical diagnosis, "
-                        "treatment or medical advice. "
-                        "Consult a qualified Ayurvedic "
-                        "practitioner or healthcare professional "
-                        "when required.",
-                        tiny,
-                    )
-                ]
-            ],
-            colWidths=[
-                185 * mm
-            ],
-        )
-
-        disclaimer.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.LIGHT_GREY,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        4,
-                    ),
-                ]
-            )
-        )
-
-        story.append(
-            disclaimer
-        )
-
-        # ======================================================
-        # BUILD
-        # ======================================================
-
-        document.build(
-            story,
-            onFirstPage=self._page_frame,
-            onLaterPages=self._page_frame,
-        )
-
-        # ======================================================
-        # DATABASE
-        # ======================================================
-
-        report = Report(
-            user_id=user.id,
-            report_type="health",
-            file_path=str(file_path),
-            generated_by=user.id,
-        )
-
-        db.session.add(report)
-        db.session.commit()
-
-        return str(file_path)
-
-    # ==========================================================
-    # REPORT HEADER
-    # ==========================================================
-
-    def _report_header(
-        self,
-        title_style,
-        subtitle_style,
-    ):
-
-        table = Table(
-            [
-                [
-                    Paragraph(
-                        "AYURVEDIC HEALTH & DIET REPORT",
-                        title_style,
-                    )
-                ],
-                [
-                    Paragraph(
-                        "Personalized Wellness Assessment",
-                        subtitle_style,
-                    )
-                ],
-            ],
-            colWidths=[
-                185 * mm
-            ],
-        )
-
-        table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.DARK_TEAL,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, 0),
-                        7,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, 0),
-                        2,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 1),
-                        (-1, 1),
-                        1,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 1),
-                        (-1, 1),
-                        6,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                ]
-            )
-        )
-
-        return table
-
-    # ==========================================================
-    # INFO CELL
-    # ==========================================================
-
-    def _info_cell(
-        self,
-        label,
-        value,
-    ):
-
-        style = ParagraphStyle(
-            "InfoCell",
-            fontName="Helvetica",
-            fontSize=6.7,
-            leading=8,
-            textColor=self.DARK,
-        )
-
-        return Paragraph(
-            f"<b>{label}</b><br/>{value}",
-            style,
-        )
-
-    # ==========================================================
-    # METRIC CARD
-    # ==========================================================
-
-    def _metric(
-        self,
-        label,
-        value,
-        color,
-    ):
-
-        label_style = ParagraphStyle(
-            f"MetricLabel{label}",
-            fontName="Helvetica-Bold",
-            fontSize=6,
-            leading=7,
-            alignment=TA_CENTER,
-            textColor=self.GREY,
-        )
-
-        value_style = ParagraphStyle(
-            f"MetricValue{label}",
-            fontName="Helvetica-Bold",
-            fontSize=9.5,
+            textColor=self.GREEN,
+            spaceAfter=8
+        ))
+
+        self.styles.add(ParagraphStyle(
+            name="SectionCustom",
+            parent=self.styles["Heading2"],
+            fontSize=13,
+            leading=17,
+            textColor=self.GREEN,
+            spaceBefore=12,
+            spaceAfter=7
+        ))
+
+        self.styles.add(ParagraphStyle(
+            name="BodyCustom",
+            parent=self.styles["BodyText"],
+            fontSize=9,
+            leading=13,
+            textColor=self.DARK
+        ))
+
+        self.styles.add(ParagraphStyle(
+            name="CellCustom",
+            fontSize=8,
             leading=11,
-            alignment=TA_CENTER,
-            textColor=color,
-        )
+            textColor=self.DARK,
+            wordWrap="CJK",
+            splitLongWords=1
+        ))
 
-        table = Table(
-            [
-                [
-                    Paragraph(
-                        label,
-                        label_style,
-                    )
-                ],
-                [
-                    Paragraph(
-                        str(value),
-                        value_style,
-                    )
-                ],
-            ],
-            colWidths=[
-                43 * mm
-            ],
-        )
+        self.styles.add(ParagraphStyle(
+            name="HeaderCustom",
+            fontName="Helvetica-Bold",
+            fontSize=8,
+            leading=11,
+            textColor=colors.white,
+            wordWrap="CJK",
+            splitLongWords=1
+        ))
 
-        table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.WHITE,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, 0),
-                        4,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, 0),
-                        1,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 1),
-                        (-1, 1),
-                        1,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 1),
-                        (-1, 1),
-                        4,
-                    ),
-                ]
+    def format_json(self, value):
+
+        if value is None:
+            return "-"
+
+        if isinstance(value, list):
+            return ", ".join(
+                str(item) for item in value
+                if item is not None
             )
+
+        if isinstance(value, dict):
+            return ", ".join(
+                f"{key}: {val}"
+                for key, val in value.items()
+                if val is not None
+            )
+
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                if isinstance(parsed, (list, dict)):
+                    return self.format_json(parsed)
+            except (ValueError, TypeError):
+                pass
+
+        return str(value)
+
+    def clean(self, value):
+
+        if value is None:
+            return "-"
+
+        return escape(
+            self.format_json(value)
+        ).replace("\n", "<br/>")
+
+    def get_value(self, obj, field, default="-"):
+
+        if obj is None:
+            return default
+
+        value = getattr(obj, field, default)
+
+        return default if value is None else value
+
+    def format_date(self, value):
+
+        if value is None:
+            return "-"
+
+        if hasattr(value, "strftime"):
+            return value.strftime("%d-%m-%Y")
+
+        return str(value)
+
+    def make_table(self, data, widths):
+
+        rows = []
+
+        for row_index, row in enumerate(data):
+
+            style = (
+                self.styles["HeaderCustom"]
+                if row_index == 0
+                else self.styles["CellCustom"]
+            )
+
+            rows.append([
+                Paragraph(self.clean(value), style)
+                for value in row
+            ])
+
+        table = LongTable(
+            rows,
+            colWidths=widths,
+            repeatRows=1,
+            splitByRow=1,
+            hAlign="LEFT"
         )
+
+        table.setStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), self.GREEN),
+            ("GRID", (0, 0), (-1, -1), 0.5, self.GRID),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
+             [colors.white, self.LIGHT_GREEN])
+        ])
 
         return table
 
-    # ==========================================================
-    # DOSHA CHART
-    # ==========================================================
+    # DOSHA GRAPH
 
-    def _dosha_chart(
-        self,
-        vata,
-        pitta,
-        kapha,
-    ):
+    def create_dosha_chart(self, dosha):
 
-        drawing = Drawing(
-            115 * mm,
-            47 * mm,
-        )
+        drawing = Drawing(450, 220)
 
-        pie = Pie()
+        if not dosha:
+            drawing.add(String(
+                100, 100,
+                "Dosha data not available",
+                fontSize=10
+            ))
+            return drawing
 
-        pie.x = 6
-        pie.y = -5
+        values = []
 
-        pie.width = 100
-        pie.height = 100
-
-        values = [
-            max(vata, 0),
-            max(pitta, 0),
-            max(kapha, 0),
-        ]
-
-        if sum(values) <= 0:
-
-            values = [
-                1,
-                1,
-                1,
-            ]
-
-        pie.data = values
-
-        pie.labels = [
-            "",
-            "",
-            "",
-        ]
-
-        pie.slices.strokeWidth = 2
-        pie.slices.strokeColor = self.WHITE
-
-        pie.slices[0].fillColor = self.VATA
-        pie.slices[1].fillColor = self.PITTA
-        pie.slices[2].fillColor = self.KAPHA
-
-        drawing.add(pie)
-
-        # Center circle
-
-        drawing.add(
-            Circle(
-                56,
-                45,
-                21,
-                fillColor=self.WHITE,
-                strokeColor=self.WHITE,
-            )
-        )
-
-        drawing.add(
-            String(
-                56,
-                48,
-                "DOSHA",
-                fontName="Helvetica-Bold",
-                fontSize=7,
-                fillColor=self.DARK_TEAL,
-                textAnchor="middle",
-            )
-        )
-
-        drawing.add(
-            String(
-                56,
-                39,
-                "PROFILE",
-                fontName="Helvetica",
-                fontSize=5.5,
-                fillColor=self.GREY,
-                textAnchor="middle",
-            )
-        )
-
-        # Legend
-
-        legend = [
-            (
-                "Vata",
-                vata,
-                self.VATA,
-            ),
-            (
-                "Pitta",
-                pitta,
-                self.PITTA,
-            ),
-            (
-                "Kapha",
-                kapha,
-                self.KAPHA,
-            ),
-        ]
-
-        y = 66
-
-        for name, value, color in legend:
-
-            drawing.add(
-                Circle(
-                    122,
-                    y,
-                    3.5,
-                    fillColor=color,
-                    strokeColor=color,
+        for field in (
+            "vata_score",
+            "pitta_score",
+            "kapha_score"
+        ):
+            try:
+                value = float(
+                    self.get_value(dosha, field, 0) or 0
                 )
-            )
+            except (ValueError, TypeError):
+                value = 0
 
-            drawing.add(
-                String(
-                    130,
-                    y - 2,
-                    f"{name}: {value:.1f}%",
-                    fontName="Helvetica-Bold",
-                    fontSize=6.3,
-                    fillColor=self.DARK,
-                )
-            )
+            values.append(max(0, value))
 
-            y -= 18
+        total = sum(values)
+
+        if total <= 0:
+            drawing.add(String(
+                100, 100,
+                "Dosha scores are not available",
+                fontSize=10
+            ))
+            return drawing
+
+        chart = Pie()
+        chart.x = 15
+        chart.y = 25
+        chart.width = 165
+        chart.height = 165
+        chart.data = values
+        chart.labels = ["", "", ""]
+        chart.slices.strokeWidth = 1
+        chart.slices.strokeColor = colors.white
+
+        chart.slices[0].fillColor = self.GOLD
+        chart.slices[1].fillColor = self.ORANGE
+        chart.slices[2].fillColor = colors.HexColor("#4D9B78")
+
+        drawing.add(chart)
+
+        names = ["Vata", "Pitta", "Kapha"]
+        palette = [
+            self.GOLD,
+            self.ORANGE,
+            colors.HexColor("#4D9B78")
+        ]
+
+        y = 155
+
+        for index, name in enumerate(names):
+
+            score = values[index]
+            percentage = score / total * 100
+
+            drawing.add(Rect(
+                220, y - 3,
+                12, 12,
+                fillColor=palette[index],
+                strokeColor=palette[index]
+            ))
+
+            drawing.add(String(
+                240, y,
+                f"{name}: {score:g} ({percentage:.1f}%)",
+                fontSize=9,
+                fillColor=self.DARK
+            ))
+
+            y -= 30
+
+        drawing.add(String(
+            220, 45,
+            f"Total Score: {total:g}",
+            fontSize=9,
+            fillColor=self.GREEN
+        ))
 
         return drawing
 
-    # ==========================================================
-    # LINE CHART
-    # ==========================================================
+    # WEIGHT PROGRESS GRAPH
 
-    def _line_chart(
-        self,
-        values,
-        labels,
-        unit,
-        line_color,
-    ):
+    def create_progress_chart(self, progress_logs):
 
-        drawing = Drawing(
-            185 * mm,
-            42 * mm,
-        )
+        drawing = Drawing(450, 235)
 
-        chart = HorizontalLineChart()
+        points = []
 
-        chart.x = 35
-        chart.y = 18
+        for log in reversed(progress_logs):
 
-        chart.width = 480
-        chart.height = 88
+            value = self.get_value(
+                log, "weight_kg", None
+            )
 
-        chart.data = [
-            values
-        ]
+            if value is None:
+                continue
 
-        # ------------------------------------------------------
-        # CATEGORY AXIS
-        # ------------------------------------------------------
+            try:
+                weight = float(value)
+            except (ValueError, TypeError):
+                continue
 
-        chart.categoryAxis.categoryNames = (
-            labels
-        )
+            date_value = self.format_date(
+                self.get_value(log, "logged_date", "-")
+            )
 
-        chart.categoryAxis.labels.fontName = (
-            "Helvetica"
-        )
+            points.append((date_value, weight))
 
-        chart.categoryAxis.labels.fontSize = 5
+        if not points:
+            drawing.add(String(
+                100, 110,
+                "Weight progress data not available",
+                fontSize=10
+            ))
+            return drawing
 
-        chart.categoryAxis.labels.angle = 25
+        left = 55
+        bottom = 45
+        graph_width = 350
+        graph_height = 125
 
-        chart.categoryAxis.labels.dy = -4
-
-        chart.categoryAxis.strokeColor = (
-            self.BORDER
-        )
-
-        # IMPORTANT:
-        # Do NOT use tickColor here.
-        # ReportLab XCategoryAxis does not support it.
-
-        # ------------------------------------------------------
-        # VALUE AXIS
-        # ------------------------------------------------------
+        values = [point[1] for point in points]
 
         minimum = min(values)
         maximum = max(values)
 
         if minimum == maximum:
-
-            minimum -= 1
-            maximum += 1
-
+            minimum -= 2
+            maximum += 2
         else:
-
-            padding = (
-                maximum - minimum
-            ) * 0.18
-
+            padding = max((maximum - minimum) * 0.15, 1)
             minimum -= padding
             maximum += padding
 
-        chart.valueAxis.valueMin = minimum
-        chart.valueAxis.valueMax = maximum
+        drawing.add(String(
+            150, 210,
+            "Weight Progress (kg)",
+            fontSize=11,
+            fillColor=self.GREEN
+        ))
 
-        chart.valueAxis.labels.fontName = (
-            "Helvetica"
-        )
+        for i in range(5):
 
-        chart.valueAxis.labels.fontSize = 5
-
-        chart.valueAxis.strokeColor = (
-            self.BORDER
-        )
-
-        chart.valueAxis.gridStrokeColor = (
-            colors.HexColor("#E1E8E6")
-        )
-
-        chart.valueAxis.gridStrokeWidth = 0.5
-
-        # ------------------------------------------------------
-        # LINE
-        # ------------------------------------------------------
-
-        chart.lines[0].strokeColor = (
-            line_color
-        )
-
-        chart.lines[0].strokeWidth = 2.2
-
-        try:
-
-            chart.lines[0].symbol = "Circle"
-
-            chart.lines[0].symbolSize = 4.5
-
-        except Exception:
-
-            pass
-
-        drawing.add(
-            chart
-        )
-
-        # ------------------------------------------------------
-        # CHART TITLE
-        # ------------------------------------------------------
-
-        drawing.add(
-            String(
-                35,
-                116,
-                unit,
-                fontName="Helvetica-Bold",
-                fontSize=6.5,
-                fillColor=self.GREY,
-            )
-        )
-
-        # ------------------------------------------------------
-        # VALUES
-        # ------------------------------------------------------
-
-        if len(values) > 1:
-
-            step = (
-                480
-                / (
-                    len(values) - 1
-                )
+            y_value = minimum + (
+                (maximum - minimum) * i / 4
             )
 
-        else:
+            y = bottom + graph_height * i / 4
 
-            step = 0
+            drawing.add(Line(
+                left, y,
+                left + graph_width, y,
+                strokeColor=self.GRID
+            ))
 
-        value_range = (
-            maximum - minimum
-        )
+            drawing.add(String(
+                8, y - 3,
+                f"{y_value:.1f}",
+                fontSize=7,
+                fillColor=self.GREY
+            ))
 
-        for index, value in enumerate(
-            values
-        ):
+        drawing.add(Line(
+            left, bottom,
+            left + graph_width, bottom,
+            strokeColor=self.DARK
+        ))
 
-            x = (
-                35
-                + index * step
-            )
+        drawing.add(Line(
+            left, bottom,
+            left, bottom + graph_height,
+            strokeColor=self.DARK
+        ))
 
-            if value_range == 0:
+        coordinates = []
 
-                y = 62
+        for index, (date_value, weight) in enumerate(points):
 
+            if len(points) == 1:
+                x = left + graph_width / 2
             else:
-
-                y = (
-                    18
-                    + (
-                        (
-                            value
-                            - minimum
-                        )
-                        / value_range
-                    )
-                    * 88
+                x = left + (
+                    graph_width * index / (len(points) - 1)
                 )
 
-            if unit == "Weight (kg)":
-
-                text = f"{value:.1f}"
-
-            else:
-
-                text = f"{value:.2f}"
-
-            drawing.add(
-                String(
-                    x,
-                    y + 5,
-                    text,
-                    fontName="Helvetica-Bold",
-                    fontSize=5.5,
-                    fillColor=line_color,
-                    textAnchor="middle",
-                )
+            y = bottom + (
+                (weight - minimum) /
+                (maximum - minimum) * graph_height
             )
+
+            coordinates.append((x, y))
+
+            drawing.add(Circle(
+                x, y, 3.5,
+                fillColor=self.ORANGE,
+                strokeColor=self.ORANGE
+            ))
+
+            drawing.add(String(
+                x - 12, y + 9,
+                f"{weight:.1f}",
+                fontSize=7,
+                fillColor=self.GREEN
+            ))
+
+            drawing.add(String(
+                x - 15, bottom - 16,
+                date_value[:10],
+                fontSize=6,
+                fillColor=self.GREY
+            ))
+
+        if len(coordinates) > 1:
+
+            line_points = []
+
+            for x, y in coordinates:
+                line_points.extend([x, y])
+
+            drawing.add(PolyLine(
+                line_points,
+                strokeColor=self.GREEN,
+                strokeWidth=2
+            ))
+
+        drawing.add(String(
+            180, 5,
+            "Recorded Progress",
+            fontSize=8,
+            fillColor=self.GREY
+        ))
 
         return drawing
 
-    # ==========================================================
-    # MESSAGE BOX
-    # ==========================================================
+    # PAGE HEADER AND FOOTER
 
-    def _message_box(
-        self,
-        message,
-    ):
-
-        style = ParagraphStyle(
-            "Message",
-            fontName="Helvetica",
-            fontSize=7,
-            leading=8,
-            textColor=self.GREY,
-        )
-
-        table = Table(
-            [
-                [
-                    Paragraph(
-                        message,
-                        style,
-                    )
-                ]
-            ],
-            colWidths=[
-                185 * mm
-            ],
-        )
-
-        table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        self.LIGHT_GREY,
-                    ),
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        self.BORDER,
-                    ),
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        6,
-                    ),
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        5,
-                    ),
-                ]
-            )
-        )
-
-        return table
-
-    # ==========================================================
-    # PAGE FRAME
-    # ==========================================================
-
-    def _page_frame(
-        self,
-        canvas,
-        document,
-    ):
+    def add_page_number(self, canvas, doc):
 
         canvas.saveState()
 
         width, height = A4
 
-        # ------------------------------------------------------
-        # TOP LINE
-        # ------------------------------------------------------
-
-        canvas.setFillColor(
-            self.DARK_TEAL
-        )
-
+        canvas.setFillColor(self.GREEN)
         canvas.rect(
-            0,
-            height - 2.5 * mm,
-            width,
-            2.5 * mm,
-            fill=1,
-            stroke=0,
+            0, height - 13 * mm,
+            width, 13 * mm,
+            fill=1, stroke=0
         )
 
-        # ------------------------------------------------------
-        # FOOTER LINE
-        # ------------------------------------------------------
-
-        canvas.setStrokeColor(
-            self.BORDER
-        )
-
-        canvas.setLineWidth(
-            0.5
-        )
-
-        canvas.line(
-            10 * mm,
-            9 * mm,
-            width - 10 * mm,
-            9 * mm,
-        )
-
-        # ------------------------------------------------------
-        # FOOTER LEFT
-        # ------------------------------------------------------
-
-        canvas.setFillColor(
-            self.GREY
-        )
-
-        canvas.setFont(
-            "Helvetica",
-            6,
-        )
+        canvas.setFillColor(colors.white)
+        canvas.setFont("Helvetica-Bold", 9)
 
         canvas.drawString(
-            10 * mm,
-            4.5 * mm,
-            "Ayurvedic Diet & Health Management",
+            18 * mm,
+            height - 9 * mm,
+            "AYURVEDIC DIET MANAGEMENT SYSTEM"
         )
 
-        # ------------------------------------------------------
-        # FOOTER RIGHT
-        # ------------------------------------------------------
+        canvas.setStrokeColor(self.GOLD)
+        canvas.line(
+            18 * mm, 15 * mm,
+            width - 18 * mm, 15 * mm
+        )
+
+        canvas.setFillColor(self.GREY)
+        canvas.setFont("Helvetica", 8)
+
+        canvas.drawString(
+            18 * mm, 10 * mm,
+            "Personal Health Report"
+        )
 
         canvas.drawRightString(
-            width - 10 * mm,
-            4.5 * mm,
-            f"Page {document.page}",
+            width - 18 * mm,
+            10 * mm,
+            f"Page {doc.page}"
         )
 
         canvas.restoreState()
 
-    # ==========================================================
-    # NUMBER CONVERTER
-    # ==========================================================
+    # SIGNATURE
 
-    @staticmethod
-    def _number(value):
+    def create_signature_section(self):
 
-        if value is None:
-            return None
+        data = [
+            ["Patient Signature", "Authorized Signature"],
+            ["", ""],
+            ["________________________",
+             "________________________"],
+            ["Patient Name",
+             "Doctor / Authorized Person"],
+            [
+                f"Date: {datetime.now().strftime('%d-%m-%Y')}",
+                "Date: __________________"
+            ]
+        ]
 
-        try:
+        table = Table(
+            [
+                [
+                    Paragraph(
+                        self.clean(cell),
+                        self.styles["CellCustom"]
+                    )
+                    for cell in row
+                ]
+                for row in data
+            ],
+            colWidths=[87 * mm, 87 * mm],
+            rowHeights=[22, 38, 20, 22, 22]
+        )
 
-            return float(value)
+        table.setStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), self.LIGHT_GREEN),
+            ("TEXTCOLOR", (0, 0), (-1, 0), self.GREEN),
+            ("GRID", (0, 0), (-1, -1), 0.5, self.GRID),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8)
+        ])
 
-        except (
-            ValueError,
-            TypeError,
-        ):
+        return table
 
-            return None
+    # GENERATE PDF
+
+    def generate_health_report(
+        self,
+        user,
+        dosha=None,
+        diet_plans=None,
+        disease_prediction=None,
+        progress_logs=None
+    ):
+
+        diet_plans = diet_plans or []
+        progress_logs = progress_logs or []
+
+        folder = current_app.config.get("REPORTS_FOLDER")
+
+        if folder:
+            report_folder = Path(folder).resolve()
+        else:
+            report_folder = (
+                Path(current_app.instance_path) / "reports"
+            ).resolve()
+
+        report_folder.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        filename = (
+            f"health_report_{user.id}_"
+            f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        )
+
+        file_path = report_folder / filename
+
+        doc = SimpleDocTemplate(
+            str(file_path),
+            pagesize=A4,
+            rightMargin=18 * mm,
+            leftMargin=18 * mm,
+            topMargin=22 * mm,
+            bottomMargin=22 * mm,
+            title="Ayurvedic Health Report"
+        )
+
+        story = []
+
+        story.append(Spacer(1, 5))
+
+        story.append(Paragraph(
+            "AYURVEDIC HEALTH REPORT",
+            self.styles["ReportTitleCustom"]
+        ))
+
+        story.append(Paragraph(
+            "Personal Health and Diet Analysis",
+            self.styles["BodyCustom"]
+        ))
+
+        story.append(Spacer(1, 15))
+
+        # 1 PATIENT DETAILS
+
+        story.append(Paragraph(
+            "1. Patient Details",
+            self.styles["SectionCustom"]
+        ))
+
+        patient_data = [
+            ["Field", "Details"],
+            ["Full Name", self.get_value(user, "full_name")],
+            ["Email", self.get_value(user, "email")],
+            ["Age", self.get_value(user, "age")],
+            ["Gender", self.get_value(user, "gender")],
+            ["Height (cm)", self.get_value(user, "height_cm")],
+            ["Weight (kg)", self.get_value(user, "weight_kg")],
+            ["Blood Group", self.get_value(user, "blood_group")],
+            ["Health Goal", self.get_value(user, "health_goal")]
+        ]
+
+        story.append(self.make_table(
+            patient_data,
+            [48 * mm, 126 * mm]
+        ))
+
+        story.append(Spacer(1, 12))
+
+        # 2 DOSHA ANALYSIS
+
+        story.append(Paragraph(
+            "2. Dosha Analysis",
+            self.styles["SectionCustom"]
+        ))
+
+        if dosha:
+
+            dosha_data = [
+                ["Field", "Details"],
+                ["Vata Score", self.get_value(dosha, "vata_score", 0)],
+                ["Pitta Score", self.get_value(dosha, "pitta_score", 0)],
+                ["Kapha Score", self.get_value(dosha, "kapha_score", 0)],
+                ["Dominant Dosha", self.get_value(dosha, "dominant_dosha")],
+                ["Secondary Dosha", self.get_value(dosha, "secondary_dosha")]
+            ]
+
+            story.append(self.make_table(
+                dosha_data,
+                [60 * mm, 114 * mm]
+            ))
+
+            story.append(Spacer(1, 8))
+
+            story.append(Paragraph(
+                "Dosha Score and Percentage Graph",
+                self.styles["BodyCustom"]
+            ))
+
+            story.append(self.create_dosha_chart(dosha))
+
+        else:
+
+            story.append(Paragraph(
+                "Dosha assessment data is not available.",
+                self.styles["BodyCustom"]
+            ))
+
+        story.append(Spacer(1, 12))
+
+        # 3 DIET PLAN
+
+        story.append(Paragraph(
+            "3. Recommended Diet Plans",
+            self.styles["SectionCustom"]
+        ))
+
+        if diet_plans:
+
+            diet_data = [[
+                "Meal Type",
+                "Dosha",
+                "Recommended Food Items",
+                "Calories"
+            ]]
+
+            for plan in diet_plans:
+
+                diet_data.append([
+                    self.get_value(plan, "meal_type"),
+                    self.get_value(plan, "dosha"),
+                    self.format_json(
+                        self.get_value(plan, "foods_json", "-")
+                    ),
+                    self.get_value(plan, "calories_estimate")
+                ])
+
+            story.append(self.make_table(
+                diet_data,
+                [30 * mm, 30 * mm, 88 * mm, 26 * mm]
+            ))
+
+            story.append(Spacer(1, 8))
+
+            for index, plan in enumerate(diet_plans, 1):
+
+                avoid_foods = self.get_value(
+                    plan, "avoid_foods", None
+                )
+
+                if avoid_foods:
+
+                    story.append(Paragraph(
+                        f"Foods to Avoid - Plan {index}: "
+                        f"{self.clean(avoid_foods)}",
+                        self.styles["BodyCustom"]
+                    ))
+
+                    story.append(Spacer(1, 5))
+
+        else:
+
+            story.append(Paragraph(
+                "Diet plan data is not available.",
+                self.styles["BodyCustom"]
+            ))
+
+        story.append(Spacer(1, 12))
+
+        # 4 DISEASE PREDICTION
+
+        story.append(Paragraph(
+            "4. Disease Risk Prediction",
+            self.styles["SectionCustom"]
+        ))
+
+        if disease_prediction:
+
+            prediction_data = [
+                ["Field", "Details"],
+                [
+                    "Predicted Disease",
+                    self.get_value(disease_prediction, "predicted_disease")
+                ],
+                [
+                    "Confidence",
+                    self.get_value(disease_prediction, "confidence")
+                ],
+                [
+                    "Risk Level",
+                    self.get_value(disease_prediction, "risk_level")
+                ],
+                [
+                    "Precautions",
+                    self.get_value(disease_prediction, "precautions")
+                ]
+            ]
+
+            story.append(self.make_table(
+                prediction_data,
+                [48 * mm, 126 * mm]
+            ))
+
+        else:
+
+            story.append(Paragraph(
+                "Disease prediction data is not available.",
+                self.styles["BodyCustom"]
+            ))
+
+        story.append(Spacer(1, 12))
+
+        # 5 PROGRESS HISTORY
+
+        story.append(Paragraph(
+            "5. Progress History",
+            self.styles["SectionCustom"]
+        ))
+
+        if progress_logs:
+
+            progress_data = [[
+                "Date", "Weight", "BMI",
+                "Energy", "Sleep", "Water"
+            ]]
+
+            for log in reversed(progress_logs):
+
+                progress_data.append([
+                    self.format_date(
+                        self.get_value(log, "logged_date")
+                    ),
+                    self.get_value(log, "weight_kg"),
+                    self.get_value(log, "bmi"),
+                    self.get_value(log, "energy_level"),
+                    self.get_value(log, "sleep_hours"),
+                    self.get_value(log, "water_intake_ml")
+                ])
+
+            story.append(self.make_table(
+                progress_data,
+                [34 * mm, 25 * mm, 23 * mm,
+                 27 * mm, 25 * mm, 30 * mm]
+            ))
+
+            story.append(Spacer(1, 10))
+
+            story.append(Paragraph(
+                "Weight Progress Graph (kg)",
+                self.styles["BodyCustom"]
+            ))
+
+            story.append(self.create_progress_chart(
+                progress_logs
+            ))
+
+        else:
+
+            story.append(Paragraph(
+                "Progress history is not available.",
+                self.styles["BodyCustom"]
+            ))
+
+        # 6 DISCLAIMER
+
+        story.append(Spacer(1, 12))
+
+        story.append(Paragraph(
+            "6. Medical Disclaimer",
+            self.styles["SectionCustom"]
+        ))
+
+        story.append(Paragraph(
+            "This report is generated for informational purposes "
+            "only. It is not a medical diagnosis or a replacement "
+            "for advice from a qualified healthcare professional.",
+            self.styles["BodyCustom"]
+        ))
+
+        # 7 SIGNATURE PAGE
+
+        story.append(PageBreak())
+
+        story.append(Paragraph(
+            "REPORT AUTHORIZATION",
+            self.styles["ReportTitleCustom"]
+        ))
+
+        story.append(Spacer(1, 15))
+
+        story.append(Paragraph(
+            "Please sign below to acknowledge this report.",
+            self.styles["BodyCustom"]
+        ))
+
+        story.append(Spacer(1, 35))
+
+        story.append(KeepTogether([
+            self.create_signature_section()
+        ]))
+
+        story.append(Spacer(1, 30))
+
+        story.append(Paragraph(
+            "Generated by Ayurvedic Diet Management System",
+            self.styles["BodyCustom"]
+        ))
+
+        doc.build(
+            story,
+            onFirstPage=self.add_page_number,
+            onLaterPages=self.add_page_number
+        )
+
+        if not file_path.exists() or file_path.stat().st_size == 0:
+            raise RuntimeError(
+                "PDF file was not generated correctly."
+            )
+
+        return {
+            "file_path": str(file_path),
+            "filename": filename
+        }
